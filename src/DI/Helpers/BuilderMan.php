@@ -2,7 +2,7 @@
 
 namespace Nettrine\DBAL\DI\Helpers;
 
-use Nette\DI\Definitions\Definition;
+use Nette\DI\Definition;
 use Nettrine\DBAL\DI\DbalExtension;
 use Nettrine\DBAL\DI\Pass\AbstractPass;
 
@@ -72,6 +72,7 @@ final class BuilderMan
 		$builder = $this->pass->getContainerBuilder();
 		$definitions = [];
 
+		/** @var scalar $tagValue */
 		foreach ($builder->findByTag($tag) as $serviceName => $tagValue) {
 			$definitions[(string) $tagValue] = $builder->getDefinition($serviceName);
 		}
@@ -87,6 +88,7 @@ final class BuilderMan
 		$builder = $this->pass->getContainerBuilder();
 		$definitions = [];
 
+		/** @var scalar $tagValue */
 		foreach ($builder->findByTag($tag) as $serviceName => $tagValue) {
 			$definitions[(string) $tagValue] = $serviceName;
 		}

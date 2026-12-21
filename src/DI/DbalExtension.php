@@ -34,7 +34,7 @@ use Tracy\Debugger;
  *      instancename: string,
  *      keepReplica: bool,
  *      memory: bool,
- *      middlewares: array<string, string|array<string>|Statement>,
+ *      middlewares: array<string, string|array{string, string}|Statement>,
  *      password: string,
  *      path: string,
  *      persistent: bool,
