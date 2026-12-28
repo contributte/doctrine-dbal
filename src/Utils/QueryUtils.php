@@ -6,6 +6,7 @@ use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ExpandArrayParameters;
 use Doctrine\DBAL\SQL\Parser;
+use Doctrine\DBAL\SQL\Parser\Visitor;
 
 /** @phpstan-import-type WrapperParameterTypeArray from Connection */
 final class QueryUtils
@@ -72,7 +73,7 @@ final class QueryUtils
 	 * @phpstan-param WrapperParameterTypeArray $types
 	 * @return array{0: string, 1:array<int, string>, 2: array<int,string>}
 	 */
-	public static function expand(string $sql, array $params, array $types): array
+	public static function expand(string $sql, array $params, array $types, ?Parser $parser = null): array
 	{
 		$needsConversion = false;
 		$nonArrayTypes = [];
@@ -94,7 +95,7 @@ final class QueryUtils
 			return [$sql, $params, $nonArrayTypes]; // @phpstan-ignore-line
 		}
 
-		$parser = new Parser(false);
+		$parser ??= new Parser(false);
 		$visitor = new ExpandArrayParameters($params, $types);
 
 		$parser->parse($sql, $visitor);
@@ -111,15 +112,51 @@ final class QueryUtils
 	 * @see https://github.com/doctrine/dbal/blob/4.2.x/src/Connection.php#L1379
 	 * @param array<int, mixed>|array<string, mixed> $params
 	 */
-	public static function expandSql(string $sql, array $params): string
+	public static function expandSql(string $sql, array $params, ?Parser $parser = null): string
 	{
-		// Escape % before vsprintf (example: LIKE '%ant%')
-		$query = str_replace(['%', '?'], ['%%', '%s'], $sql);
+		// Parameters can be bound in any order
+		if (is_int(key($params))) {
+			ksort($params);
+		}
 
-		// Expand SQL ? parameters
-		$query = vsprintf($query, $params); // @phpstan-ignore-line
+		$visitor = new class (array_values($params)) implements Visitor {
 
-		return $query;
+			public string $sql = '';
+
+			private int $position = 0;
+
+			/**
+			 * @param array<int, mixed> $params
+			 */
+			public function __construct(private array $params)
+			{
+			}
+
+			public function acceptPositionalParameter(string $sql): void
+			{
+				$this->sql .= array_key_exists($this->position, $this->params)
+					? sprintf('%s', $this->params[$this->position]) // @phpstan-ignore-line
+					: $sql;
+				$this->position++;
+			}
+
+			public function acceptNamedParameter(string $sql): void
+			{
+				$this->sql .= $sql;
+			}
+
+			public function acceptOther(string $sql): void
+			{
+				$this->sql .= $sql;
+			}
+
+		};
+
+		// Expand only real ? parameters, not ? in literals and comments
+		$parser ??= new Parser(false);
+		$parser->parse($sql, $visitor);
+
+		return $visitor->sql;
 	}
 
 }

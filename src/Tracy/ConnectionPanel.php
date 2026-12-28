@@ -139,11 +139,18 @@ class ConnectionPanel implements IBarPanel
 	{
 		$queries = $this->stack->getDataBy($this->connectionName);
 
+		if ($queries === []) {
+			return [];
+		}
+
+		// Platform is already resolved by ConnectionFactory, so this does not open a connection
+		$parser = $this->connection->getDatabasePlatform()->createSQLParser();
+
 		$output = [];
 		foreach ($queries as $idx => $query) {
-			[$sql, $params, $types] = QueryUtils::expand($query['sql'], $query['params'], $query['types']); // @phpstan-ignore-line
+			[$sql, $params, $types] = QueryUtils::expand($query['sql'], $query['params'], $query['types'], $parser); // @phpstan-ignore-line
 
-			$query['sql2'] = QueryUtils::expandSql($sql, $params);
+			$query['sql2'] = QueryUtils::expandSql($sql, $params, $parser);
 			$query['params'] = $params;
 			$query['types'] = $types;
 
