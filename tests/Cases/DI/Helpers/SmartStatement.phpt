@@ -3,6 +3,7 @@
 namespace Tests\Cases\DI\Helpers;
 
 use Contributte\Tester\Toolkit;
+use Nette\DI\Definitions\Reference;
 use Nette\DI\Definitions\Statement;
 use Nettrine\DBAL\DI\Helpers\SmartStatement;
 use Nettrine\DBAL\Exceptions\LogicalException;
@@ -49,11 +50,16 @@ Toolkit::test(function (): void {
 
 // Test from with service reference string
 Toolkit::test(function (): void {
-	$result = SmartStatement::from('@someService');
+	Assert::equal(new Reference('someService'), SmartStatement::from('@someService'));
+	Assert::equal(new Reference('App\Service'), SmartStatement::from('@App\Service'));
+});
+
+// Test from with method of service
+Toolkit::test(function (): void {
+	$result = SmartStatement::from('@factory::create');
 
 	Assert::type(Statement::class, $result);
-	// Service references are converted to Reference objects by Statement
-	Assert::type('Nette\DI\Definitions\Reference', $result->getEntity());
+	Assert::equal([new Reference('factory'), 'create'], $result->getEntity());
 });
 
 // Test from with empty string

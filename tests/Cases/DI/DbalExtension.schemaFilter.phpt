@@ -57,9 +57,11 @@ Toolkit::test(function (): void {
 							user: test
 							path: "sqlite:///:memory:"
 							schemaAssetsFilter: @Tests\Mocks\DummySchemaFilter
+							schemaManagerFactory: @schemaManagerFactory
 
 				services:
 					filter: Tests\Mocks\DummySchemaFilter
+					schemaManagerFactory: Doctrine\DBAL\Schema\DefaultSchemaManagerFactory
 			NEON
 			));
 		})->build();
@@ -69,4 +71,11 @@ Toolkit::test(function (): void {
 
 	Assert::type('callable', $configuration->getSchemaAssetsFilter());
 	Assert::true($configuration->getSchemaAssetsFilter()('fake'));
+	Assert::same($container->getService('filter'), $configuration->getSchemaAssetsFilter());
+
+	/** @var Configuration $configuration */
+	$configuration = $container->getByName('nettrine.dbal.connections.second.configuration');
+
+	Assert::same($container->getService('filter'), $configuration->getSchemaAssetsFilter());
+	Assert::same($container->getService('schemaManagerFactory'), $configuration->getSchemaManagerFactory());
 });
