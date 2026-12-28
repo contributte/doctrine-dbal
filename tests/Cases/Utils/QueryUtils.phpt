@@ -234,3 +234,14 @@ Toolkit::test(function (): void {
 
 	Assert::contains('<strong>LIKE</strong>', $result);
 });
+
+// getSource skips missing source path
+Toolkit::test(function (): void {
+	$backtrace = [
+		['file' => __DIR__ . '/Service.php', 'line' => '42'],
+		['file' => '/vendor/doctrine/dbal/Connection.php', 'line' => '100'],
+	];
+
+	Assert::same([], QueryUtils::getSource([__DIR__ . '/missing'], $backtrace));
+	Assert::same([$backtrace[0]], QueryUtils::getSource([__DIR__ . '/missing', __DIR__], $backtrace));
+});

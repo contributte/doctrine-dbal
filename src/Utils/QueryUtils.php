@@ -56,9 +56,8 @@ final class QueryUtils
 
 			foreach ($sourcePaths as $path) {
 				$path = realpath($path);
-				assert(is_string($path));
 
-				if (str_contains($i['file'], $path)) {
+				if ($path !== false && str_contains($i['file'], $path)) {
 					$result[] = $i;
 				}
 			}
