@@ -263,6 +263,7 @@ Toolkit::test(function (): void {
 Toolkit::test(function (): void {
 	Assert::same('SELECT ?', QueryUtils::expandSql('SELECT ?', []));
 	Assert::same('SELECT 1, ?', QueryUtils::expandSql('SELECT ?, ?', [1]));
+	Assert::same('SELECT ?, 2', QueryUtils::expandSql('SELECT ?, ?', [1 => 2]));
 	Assert::same('SELECT 1', QueryUtils::expandSql('SELECT ?', [1, 2]));
 });
 

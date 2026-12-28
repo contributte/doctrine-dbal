@@ -77,6 +77,31 @@ Toolkit::test(function (): void {
 	Assert::contains('SELECT 123456 AS id, admin AS role', strip_tags($panel->getPanel()));
 });
 
+// Named parameters with the leading colon and parameters without value, SQLite uses null instead of it
+Toolkit::test(function (): void {
+	foreach ([
+		['SELECT :id AS id', [':id' => 123456], 'SELECT 123456 AS id'],
+		['SELECT :id AS id', ['id' => 123456], 'SELECT 123456 AS id'],
+		['SELECT :id AS id, :name AS name', ['id' => 123456], 'SELECT :id AS id, :name AS name'],
+		['SELECT ? AS id, ? AS name', [1 => 123456], 'SELECT 123456 AS id, ? AS name'],
+	] as [$sql, $params, $expected]) {
+		$stack = new DebugStack();
+		$configuration = new Configuration();
+		$configuration->setMiddlewares([new DebugMiddleware($stack)]);
+		$connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration);
+		$panel = ConnectionPanel::initialize($stack, $connection, 'default', new Bar(), new BlueScreen());
+
+		$statement = $connection->prepare($sql);
+
+		foreach ($params as $name => $value) {
+			$statement->bindValue($name, $value);
+		}
+
+		Assert::same('123456', (string) $statement->executeQuery()->fetchOne());
+		Assert::contains($expected, strip_tags($panel->getPanel()));
+	}
+});
+
 // Platform is not detected when there are no queries
 Toolkit::test(function (): void {
 	$connection = DriverManager::getConnection(['driver' => 'pdo_mysql', 'host' => 'invalid']);

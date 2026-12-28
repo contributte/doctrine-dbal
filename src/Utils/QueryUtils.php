@@ -2,6 +2,8 @@
 
 namespace Nettrine\DBAL\Utils;
 
+use Doctrine\DBAL\ArrayParameters\Exception\MissingNamedParameter;
+use Doctrine\DBAL\ArrayParameters\Exception\MissingPositionalParameter;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ExpandArrayParameters;
@@ -80,6 +82,10 @@ final class QueryUtils
 
 		if (is_string(key($params))) {
 			$needsConversion = true;
+
+			// Named parameters can be bound with the leading colon (e.g. by PDO)
+			$params = self::normalizeNames($params);
+			$types = self::normalizeNames($types);
 		} else {
 			foreach ($types as $key => $type) {
 				if ($type instanceof ArrayParameterType) {
@@ -98,7 +104,12 @@ final class QueryUtils
 		$parser ??= new Parser(false);
 		$visitor = new ExpandArrayParameters($params, $types);
 
-		$parser->parse($sql, $visitor);
+		try {
+			$parser->parse($sql, $visitor);
+		} catch (MissingNamedParameter | MissingPositionalParameter) {
+			// Value of some parameter was not bound
+			return [$sql, $params, $types]; // @phpstan-ignore-line
+		}
 
 		// @phpstan-ignore-next-line
 		return [
@@ -114,19 +125,15 @@ final class QueryUtils
 	 */
 	public static function expandSql(string $sql, array $params, ?Parser $parser = null): string
 	{
-		// Parameters can be bound in any order
-		if (is_int(key($params))) {
-			ksort($params);
-		}
-
-		$visitor = new class (array_values($params)) implements Visitor {
+		// Parameters can be bound in any order and some of them may be missing
+		$visitor = new class ($params) implements Visitor {
 
 			public string $sql = '';
 
 			private int $position = 0;
 
 			/**
-			 * @param array<int, mixed> $params
+			 * @param array<int|string, mixed> $params
 			 */
 			public function __construct(private array $params)
 			{
@@ -157,6 +164,22 @@ final class QueryUtils
 		$parser->parse($sql, $visitor);
 
 		return $visitor->sql;
+	}
+
+	/**
+	 * @template T
+	 * @param array<int|string, T> $values
+	 * @return array<string, T>
+	 */
+	private static function normalizeNames(array $values): array
+	{
+		$normalized = [];
+
+		foreach ($values as $name => $value) {
+			$normalized[ltrim((string) $name, ':')] = $value;
+		}
+
+		return $normalized;
 	}
 
 }
