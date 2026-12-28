@@ -8,7 +8,10 @@ use Doctrine\DBAL\ConnectionException;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\DBAL\Tools\DsnParser;
 use Doctrine\DBAL\Types\Type;
+use Nettrine\DBAL\DI\DbalExtension;
+use Nettrine\DBAL\Exceptions\LogicalException;
 
 /**
  * @see https://github.com/doctrine/DoctrineBundle
@@ -50,6 +53,8 @@ class ConnectionFactory
 		}
 
 		$config ??= new Configuration();
+		/** @phpstan-var Params $params */
+		$params = $this->resolveParams($params);
 		$connection = DriverManager::getConnection($params, $config);
 		$platform = $this->getDatabasePlatform($connection);
 
@@ -64,6 +69,43 @@ class ConnectionFactory
 		}
 
 		return $connection;
+	}
+
+	/**
+	 * Resolves values known only at runtime (e.g. from environment)
+	 *
+	 * @param mixed[] $params
+	 * @return mixed[]
+	 */
+	private function resolveParams(array $params): array
+	{
+		if (isset($params['url']) && is_string($params['url'])) {
+			$params = array_merge($params, (new DsnParser(DbalExtension::DSN_MAPPING))->parse($params['url']));
+		}
+
+		unset($params['url']);
+
+		if (isset($params['port']) && is_string($params['port'])) {
+			if ($params['port'] === '') {
+				unset($params['port']);
+			} elseif (ctype_digit($params['port'])) {
+				$params['port'] = (int) $params['port'];
+			} else {
+				throw new LogicalException(sprintf('Port of connection must be a number, "%s" given.', $params['port']));
+			}
+		}
+
+		if (isset($params['primary']) && is_array($params['primary'])) {
+			$params['primary'] = $this->resolveParams($params['primary']);
+		}
+
+		if (isset($params['replica']) && is_array($params['replica'])) {
+			foreach ($params['replica'] as $name => $replica) {
+				$params['replica'][$name] = is_array($replica) ? $this->resolveParams($replica) : $replica;
+			}
+		}
+
+		return $params;
 	}
 
 	private function getDatabasePlatform(Connection $connection): AbstractPlatform

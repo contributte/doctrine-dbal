@@ -339,6 +339,11 @@ class ConnectionPass extends AbstractPass
 		/** @var array<string, mixed> $processed */
 		$processed = $processor->process($this->getDriverConfigSchema()[$connectionConfig->driver], $config);
 
+		// Dynamic url (e.g. from environment) is parsed in ConnectionFactory
+		if ($connectionConfig->url !== null && !is_string($connectionConfig->url)) {
+			$processed['url'] = $connectionConfig->url;
+		}
+
 		return $processed;
 	}
 
