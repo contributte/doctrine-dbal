@@ -7,12 +7,17 @@ use Contributte\Tester\Toolkit;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Query\QueryException;
+use LogicException;
 use Nettrine\DBAL\ConnectionFactory;
 use Nettrine\DBAL\Middleware\Debug\DebugMiddleware;
 use Nettrine\DBAL\Middleware\Debug\DebugQuery;
 use Nettrine\DBAL\Middleware\Debug\DebugStack;
 use Nettrine\DBAL\Tracy\ConnectionPanel;
+use PDO;
+use PDOException;
 use Tester\Assert;
 use Tracy\Bar;
 use Tracy\BlueScreen;
@@ -130,4 +135,62 @@ Toolkit::test(function (): void {
 	Assert::notContains('option-secret', $html);
 	Assert::contains('db.example.com', $html);
 	Assert::contains('123456', $html);
+});
+
+// SQL is escaped in blue screen
+Toolkit::test(function (): void {
+	ini_set('zend.exception_ignore_args', '0');
+	$connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+
+	try {
+		$connection->executeQuery('SELECT unknown /* <b> */');
+		Assert::fail('Exception expected');
+	} catch (DriverException $e) {
+		$panel = ConnectionPanel::renderException($e->getPrevious()?->getPrevious());
+		Assert::same('SELECT unknown /* &lt;b&gt; */', $panel['panel'] ?? null);
+	}
+});
+
+// SQL of PDO is escaped in blue screen
+foreach (['query', 'prepare'] as $method) {
+	Toolkit::test(function () use ($method): void {
+		ini_set('zend.exception_ignore_args', '0');
+		$pdo = new PDO('sqlite::memory:');
+
+		$e = Assert::exception(fn () => $pdo->$method('SELECT unknown /* <b> */'), PDOException::class);
+		Assert::same(['tab' => 'SQL', 'panel' => 'SELECT unknown /* &lt;b&gt; */'], ConnectionPanel::renderException($e));
+
+		ini_set('zend.exception_ignore_args', '1');
+		$e = Assert::exception(fn () => $pdo->$method('SELECT unknown'), PDOException::class);
+		Assert::null(ConnectionPanel::renderException($e));
+	});
+}
+
+// DQL is escaped in blue screen
+Toolkit::test(function (): void {
+	$dql = 'SELECT u FROM User u WHERE u.name = "<b>"';
+	$panel = ConnectionPanel::renderException(new QueryException('Syntax error', 0, new LogicException($dql)));
+
+	Assert::same(['tab' => 'DQL', 'panel' => 'SELECT u FROM User u WHERE u.name = &quot;&lt;b&gt;&quot;'], $panel);
+});
+
+// Other exceptions have no panel
+Toolkit::test(function (): void {
+	Assert::null(ConnectionPanel::renderException(null));
+	Assert::null(ConnectionPanel::renderException(new LogicException('SELECT 1')));
+	Assert::null(ConnectionPanel::renderException(new QueryException('Syntax error')));
+	Assert::null(ConnectionPanel::renderException(new PDOException('Connection refused')));
+});
+
+// Exception without arguments in trace
+Toolkit::test(function (): void {
+	ini_set('zend.exception_ignore_args', '1');
+	$connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+
+	try {
+		$connection->executeQuery('SELECT unknown');
+		Assert::fail('Exception expected');
+	} catch (DriverException $e) {
+		Assert::null(ConnectionPanel::renderException($e->getPrevious()?->getPrevious()));
+	}
 });

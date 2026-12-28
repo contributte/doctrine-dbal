@@ -63,30 +63,30 @@ class ConnectionPanel implements IBarPanel
 			if (($e->getPrevious() !== null) && ($item = Helpers::findTrace($e->getTrace(), Exception::class . '::driverExceptionDuringQuery')) !== null) {
 				return [
 					'tab' => 'SQL',
-					'panel' => $item['args'][2], // @phpstan-ignore-line
+					'panel' => Helpers::escapeHtml($item['args'][2] ?? ''),
 				];
 			}
 		} elseif ($e instanceof QueryException) {
 			if ((($prev = $e->getPrevious()) !== null) && preg_match('~^(SELECT|INSERT|UPDATE|DELETE)\s+.*~i', $prev->getMessage()) !== false) {
 				return [
 					'tab' => 'DQL',
-					'panel' => $prev->getMessage(),
+					'panel' => Helpers::escapeHtml($prev->getMessage()),
 				];
 			}
 		} elseif ($e instanceof PDOException) {
 			$sql = null;
 
 			if (($item = Helpers::findTrace($e->getTrace(), Connection::class . '::executeQuery')) !== null) {
-				$sql = $item['args'][0]; // @phpstan-ignore-line
+				$sql = $item['args'][0] ?? null;
 			} elseif (($item = Helpers::findTrace($e->getTrace(), PDO::class . '::query')) !== null) {
-				$sql = $item['args'][0]; // @phpstan-ignore-line
+				$sql = $item['args'][0] ?? null;
 			} elseif (($item = Helpers::findTrace($e->getTrace(), PDO::class . '::prepare')) !== null) {
-				$sql = $item['args'][0]; // @phpstan-ignore-line
+				$sql = $item['args'][0] ?? null;
 			}
 
 			return $sql !== null ? [
 				'tab' => 'SQL',
-				'panel' => $sql,
+				'panel' => Helpers::escapeHtml($sql),
 			] : null;
 		}
 
