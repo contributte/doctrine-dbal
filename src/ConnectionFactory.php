@@ -85,9 +85,12 @@ class ConnectionFactory
 	private function initializeTypes(): void
 	{
 		foreach ($this->typesConfig as $type => $class) {
+			// @phpstan-ignore staticMethod.deprecated
 			if (Type::hasType($type)) {
+				// @phpstan-ignore staticMethod.deprecated
 				Type::overrideType($type, $class);
 			} else {
+				// @phpstan-ignore staticMethod.deprecated
 				Type::addType($type, $class);
 			}
 		}
