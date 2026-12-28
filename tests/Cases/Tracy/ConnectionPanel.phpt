@@ -5,6 +5,7 @@ namespace Tests\Cases\Tracy;
 use Composer\InstalledVersions;
 use Contributte\Tester\Toolkit;
 use Doctrine\DBAL\Configuration;
+use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\ParameterType;
 use Nettrine\DBAL\ConnectionFactory;
@@ -79,4 +80,54 @@ Toolkit::test(function (): void {
 	Assert::notContains('ms', strip_tags($panel->getTab()));
 	Assert::contains('No queries', $panel->getPanel());
 	Assert::false($connection->isConnected());
+});
+
+// Passwords of primary and replicas are masked
+Toolkit::test(function (): void {
+	$stack = new DebugStack();
+	$configuration = new Configuration();
+	$configuration->setMiddlewares([new DebugMiddleware($stack)]);
+	$connection = DriverManager::getConnection([
+		'driver' => 'pdo_sqlite',
+		'wrapperClass' => PrimaryReadReplicaConnection::class,
+		'primary' => ['memory' => true, 'host' => 'db-primary', 'password' => 'primary-secret'],
+		'replica' => [
+			'read1' => ['memory' => true, 'host' => 'db-read1', 'password' => 'replica1-secret'],
+			'read2' => ['memory' => true, 'host' => 'db-read2', 'password' => 'replica2-secret'],
+		],
+	], $configuration);
+	$panel = ConnectionPanel::initialize($stack, $connection, 'default', new Bar(), new BlueScreen());
+
+	$connection->fetchOne('SELECT 1');
+	$html = $panel->getPanel();
+
+	Assert::notContains('primary-secret', $html);
+	Assert::notContains('replica1-secret', $html);
+	Assert::notContains('replica2-secret', $html);
+	Assert::contains('db-primary', $html);
+	Assert::contains('db-read1', $html);
+	Assert::contains('db-read2', $html);
+	Assert::same('primary-secret', $connection->getParams()['primary']['password'] ?? null);
+});
+
+// Password of connection is masked, other parameters are displayed
+Toolkit::test(function (): void {
+	$connection = DriverManager::getConnection([
+		'driver' => 'pdo_mysql',
+		'serverVersion' => '8.0.0',
+		'host' => 'db.example.com',
+		'user' => 'app',
+		'password' => 'connection-secret',
+		'driverOptions' => ['password' => 'option-secret', 'timeout' => 123456],
+	]);
+	$stack = new DebugStack();
+	$stack->addQuery('default', new DebugQuery('SELECT 1'));
+	$panel = ConnectionPanel::initialize($stack, $connection, 'default', new Bar(), new BlueScreen());
+
+	$html = $panel->getPanel();
+
+	Assert::notContains('connection-secret', $html);
+	Assert::notContains('option-secret', $html);
+	Assert::contains('db.example.com', $html);
+	Assert::contains('123456', $html);
 });

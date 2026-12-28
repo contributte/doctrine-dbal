@@ -116,7 +116,7 @@ class ConnectionPanel implements IBarPanel
 		return Helpers::capture(function (): void {
 			$connection = $this->connection;
 			$connectionName = $this->connectionName;
-			$connectionParams = $connection->getParams();
+			$connectionParams = self::maskPasswords($connection->getParams());
 			$connectionParams['password'] = '****';
 
 			$queries = $this->getQueries();
@@ -130,6 +130,23 @@ class ConnectionPanel implements IBarPanel
 			require __DIR__ . '/templates/panel.phtml';
 		});
 		// phpcs:enable
+	}
+
+	/**
+	 * @param mixed[] $params
+	 * @return mixed[]
+	 */
+	private static function maskPasswords(array $params): array
+	{
+		foreach ($params as $key => $value) {
+			if (is_array($value)) {
+				$params[$key] = self::maskPasswords($value);
+			} elseif ($key === 'password' && $value !== null) {
+				$params[$key] = '****';
+			}
+		}
+
+		return $params;
 	}
 
 	/**
