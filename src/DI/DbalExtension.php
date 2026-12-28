@@ -188,6 +188,9 @@ class DbalExtension extends CompilerExtension
 								|| $connection->host !== null
 								|| $connection->port !== null
 								|| $connection->path !== null
+								|| $connection->memory !== null
+								|| $connection->unix_socket !== null
+								|| $connection->primary !== []
 								|| $connection->user !== null
 								|| $connection->password !== null;
 						},
