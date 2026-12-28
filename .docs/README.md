@@ -244,7 +244,7 @@ If you want to disable cache, you can use provided `NullCacheAdapter`.
 nettrine.dbal:
     connections:
       default:
-        resultCache: Nettrine\DBAL\Cache\NullCacheAdapter
+        resultCache: Nettrine\DBAL\Cache\NullCache
 ```
 
 If you like [`symfony/cache`](https://github.com/symfony/cache) you can use it as well.
