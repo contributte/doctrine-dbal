@@ -143,6 +143,8 @@ class ConnectionPass extends AbstractPass
 	{
 		$shared = [
 			'serverVersion' => Expect::string()->dynamic(),
+			'driverClass' => Expect::string()->dynamic(),
+			'keepReplica' => Expect::bool()->dynamic(),
 			'wrapperClass' => Expect::string()->dynamic(),
 			'defaultTableOptions' => Expect::arrayOf(Expect::mixed()->dynamic(), Expect::string()),
 			'driverOptions' => Expect::array(),
@@ -182,6 +184,7 @@ class ConnectionPass extends AbstractPass
 				'driver' => Expect::anyOf('pdo_mysql'),
 				'host' => Expect::string()->dynamic(),
 				'password' => Expect::string()->dynamic(),
+				'persistent' => Expect::bool()->dynamic(),
 				'port' => Expecto::port(),
 				'unix_socket' => Expect::string()->dynamic(),
 				'user' => Expect::string()->dynamic(),
@@ -193,6 +196,7 @@ class ConnectionPass extends AbstractPass
 				'driver' => Expect::anyOf('mysqli'),
 				'host' => Expect::string()->dynamic(),
 				'password' => Expect::string()->dynamic(),
+				'persistent' => Expect::bool()->dynamic(),
 				'port' => Expecto::port(),
 				'ssl_ca' => Expect::string()->dynamic(),
 				'ssl_capath' => Expect::string()->dynamic(),
@@ -211,6 +215,7 @@ class ConnectionPass extends AbstractPass
 				'gssencmode' => Expect::string()->dynamic(),
 				'host' => Expect::string()->dynamic(),
 				'password' => Expect::string()->dynamic(),
+				'persistent' => Expect::bool()->dynamic(),
 				'port' => Expecto::port(),
 				'sslcert' => Expect::string()->dynamic(),
 				'sslcrl' => Expect::string()->dynamic(),
@@ -279,6 +284,7 @@ class ConnectionPass extends AbstractPass
 				'driver' => Expect::anyOf('pdo_sqlsrv'),
 				'host' => Expect::string()->dynamic(),
 				'password' => Expect::string()->dynamic(),
+				'persistent' => Expect::bool()->dynamic(),
 				'port' => Expecto::port(),
 				'user' => Expect::string()->dynamic(),
 				...$shared,
@@ -332,6 +338,11 @@ class ConnectionPass extends AbstractPass
 
 		/** @var array<string, mixed> $processed */
 		$processed = $processor->process($this->getDriverConfigSchema()[$connectionConfig->driver], $config);
+
+		// Dynamic url (e.g. from environment) is parsed in ConnectionFactory
+		if ($connectionConfig->url !== null && !is_string($connectionConfig->url)) {
+			$processed['url'] = $connectionConfig->url;
+		}
 
 		return $processed;
 	}

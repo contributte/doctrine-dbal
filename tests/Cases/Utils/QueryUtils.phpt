@@ -5,6 +5,7 @@ namespace Tests\Cases\Utils;
 use Contributte\Tester\Toolkit;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\SQL\Parser;
 use Nettrine\DBAL\Utils\QueryUtils;
 use Tester\Assert;
 
@@ -233,4 +234,101 @@ Toolkit::test(function (): void {
 	$result = QueryUtils::highlight($sql);
 
 	Assert::contains('<strong>LIKE</strong>', $result);
+});
+
+// getSource skips missing source path
+Toolkit::test(function (): void {
+	$backtrace = [
+		['file' => __DIR__ . '/Service.php', 'line' => '42'],
+		['file' => '/vendor/doctrine/dbal/Connection.php', 'line' => '100'],
+	];
+
+	Assert::same([], QueryUtils::getSource([__DIR__ . '/missing'], $backtrace));
+	Assert::same([$backtrace[0]], QueryUtils::getSource([__DIR__ . '/missing', __DIR__], $backtrace));
+});
+
+// Test expandSql expands only real parameters
+Toolkit::test(function (): void {
+	Assert::same("SELECT 'a?' WHERE id = 1", QueryUtils::expandSql("SELECT 'a?' WHERE id = ?", [1]));
+	Assert::same("SELECT 'really?'", QueryUtils::expandSql("SELECT 'really?'", []));
+	Assert::same("SELECT 1 -- why?\n", QueryUtils::expandSql("SELECT 1 -- why?\n", []));
+	Assert::same('SELECT /* why? */ 1', QueryUtils::expandSql('SELECT /* why? */ ?', [1]));
+	Assert::same('SELECT "paid?" FROM orders WHERE id = 1', QueryUtils::expandSql('SELECT "paid?" FROM orders WHERE id = ?', [1]));
+	Assert::same("SELECT data ?? 'key'", QueryUtils::expandSql("SELECT data ?? 'key'", []));
+	Assert::same("SELECT * FROM users WHERE name LIKE '%john%' AND id = 1", QueryUtils::expandSql("SELECT * FROM users WHERE name LIKE '%john%' AND id = ?", [1]));
+	Assert::same('SELECT :id, 1', QueryUtils::expandSql('SELECT :id, ?', [1]));
+});
+
+// Test expandSql with missing and extra parameters
+Toolkit::test(function (): void {
+	Assert::same('SELECT ?', QueryUtils::expandSql('SELECT ?', []));
+	Assert::same('SELECT 1, ?', QueryUtils::expandSql('SELECT ?, ?', [1]));
+	Assert::same('SELECT ?, 2', QueryUtils::expandSql('SELECT ?, ?', [1 => 2]));
+	Assert::same('SELECT 1', QueryUtils::expandSql('SELECT ?', [1, 2]));
+});
+
+// Test expandSql with parameters bound in different order
+Toolkit::test(function (): void {
+	Assert::same("SELECT * FROM users WHERE id = 1 AND name = 'John'", QueryUtils::expandSql('SELECT * FROM users WHERE id = ? AND name = ?', [1 => "'John'", 0 => 1]));
+});
+
+// Test expandSql with null and booleans
+Toolkit::test(function (): void {
+	Assert::same('SELECT (), (1), ()', QueryUtils::expandSql('SELECT (?), (?), (?)', [null, true, false]));
+});
+
+// Test expand and expandSql with named, array and empty array parameters
+Toolkit::test(function (): void {
+	[$sql, $params] = QueryUtils::expand(
+		"SELECT ':ids' FROM users WHERE id IN (:ids) AND role IN (:roles) AND (status = :status OR previous = :status)",
+		['status' => 'active', 'ids' => [1, 2], 'roles' => []],
+		['ids' => ArrayParameterType::INTEGER, 'roles' => ArrayParameterType::STRING]
+	);
+
+	Assert::same([1, 2, 'active', 'active'], $params);
+	Assert::same("SELECT ':ids' FROM users WHERE id IN (1, 2) AND role IN (NULL) AND (status = active OR previous = active)", QueryUtils::expandSql($sql, $params));
+});
+
+// Test expand and expandSql with parser supporting backslash escapes (MySQL)
+Toolkit::test(function (): void {
+	$parser = new Parser(true);
+	$sql = "SELECT 'it\\'s ?' WHERE id = ?";
+
+	Assert::same("SELECT 'it\\'s ?' WHERE id = 1", QueryUtils::expandSql($sql, [1], $parser));
+
+	[$resultSql, $resultParams] = QueryUtils::expand("SELECT 'it\\'s :id' WHERE id = :id", ['id' => 1], [], $parser);
+	Assert::same("SELECT 'it\\'s :id' WHERE id = ?", $resultSql);
+	Assert::same([1], $resultParams);
+});
+
+// Test expand with named parameters bound with the leading colon
+Toolkit::test(function (): void {
+	Assert::same(
+		['SELECT * FROM users WHERE id = ? AND name = ?', [1, 'John'], [ParameterType::INTEGER, ParameterType::STRING]],
+		QueryUtils::expand(
+			'SELECT * FROM users WHERE id = :id AND name = :name',
+			[':name' => 'John', ':id' => 1],
+			[':name' => ParameterType::STRING, ':id' => ParameterType::INTEGER]
+		)
+	);
+});
+
+// Test expand with array parameter and missing positional parameter
+Toolkit::test(function (): void {
+	$sql = 'SELECT * FROM users WHERE id IN (?) AND name = ?';
+
+	Assert::same([$sql, [[1, 2]], [ArrayParameterType::INTEGER]], QueryUtils::expand($sql, [[1, 2]], [ArrayParameterType::INTEGER]));
+});
+
+// Test expand and expandSql with literal too long for the parser
+Toolkit::test(function (): void {
+	ini_set('pcre.backtrack_limit', '100');
+	$parser = new Parser(true);
+	$literal = str_repeat("it\\'s ", 100000);
+
+	$sql = sprintf("INSERT INTO articles (id, content) VALUES (?, '%s')", $literal);
+	Assert::same($sql, QueryUtils::expandSql($sql, [1], $parser));
+
+	$sql = sprintf("INSERT INTO articles (id, content) VALUES (:id, '%s')", $literal);
+	Assert::same([$sql, ['id' => 1], ['id' => ParameterType::INTEGER]], QueryUtils::expand($sql, ['id' => 1], ['id' => ParameterType::INTEGER], $parser));
 });

@@ -77,4 +77,5 @@ Toolkit::test(function (): void {
 	/** @var Connection $connection */
 	$connection = $container->getByName('nettrine.dbal.connections.c2.connection');
 	Assert::type(NullCache::class, $connection->getConfiguration()->getResultCache());
+	Assert::same($container->getService('customCache'), $connection->getConfiguration()->getResultCache());
 });

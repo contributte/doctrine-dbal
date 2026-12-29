@@ -2,10 +2,14 @@
 
 namespace Nettrine\DBAL\Utils;
 
+use Doctrine\DBAL\ArrayParameters\Exception\MissingNamedParameter;
+use Doctrine\DBAL\ArrayParameters\Exception\MissingPositionalParameter;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ExpandArrayParameters;
 use Doctrine\DBAL\SQL\Parser;
+use Doctrine\DBAL\SQL\Parser\Exception as ParserException;
+use Doctrine\DBAL\SQL\Parser\Visitor;
 
 /** @phpstan-import-type WrapperParameterTypeArray from Connection */
 final class QueryUtils
@@ -56,9 +60,8 @@ final class QueryUtils
 
 			foreach ($sourcePaths as $path) {
 				$path = realpath($path);
-				assert(is_string($path));
 
-				if (str_contains($i['file'], $path)) {
+				if ($path !== false && str_contains($i['file'], $path)) {
 					$result[] = $i;
 				}
 			}
@@ -73,13 +76,17 @@ final class QueryUtils
 	 * @phpstan-param WrapperParameterTypeArray $types
 	 * @return array{0: string, 1:array<int, string>, 2: array<int,string>}
 	 */
-	public static function expand(string $sql, array $params, array $types): array
+	public static function expand(string $sql, array $params, array $types, ?Parser $parser = null): array
 	{
 		$needsConversion = false;
 		$nonArrayTypes = [];
 
 		if (is_string(key($params))) {
 			$needsConversion = true;
+
+			// Named parameters can be bound with the leading colon (e.g. by PDO)
+			$params = self::normalizeNames($params);
+			$types = self::normalizeNames($types);
 		} else {
 			foreach ($types as $key => $type) {
 				if ($type instanceof ArrayParameterType) {
@@ -95,10 +102,15 @@ final class QueryUtils
 			return [$sql, $params, $nonArrayTypes]; // @phpstan-ignore-line
 		}
 
-		$parser = new Parser(false);
+		$parser ??= new Parser(false);
 		$visitor = new ExpandArrayParameters($params, $types);
 
-		$parser->parse($sql, $visitor);
+		try {
+			$parser->parse($sql, $visitor);
+		} catch (MissingNamedParameter | MissingPositionalParameter | ParserException) {
+			// Value of some parameter was not bound or SQL can not be parsed (e.g. too long literal)
+			return [$sql, $params, $types]; // @phpstan-ignore-line
+		}
 
 		// @phpstan-ignore-next-line
 		return [
@@ -112,15 +124,69 @@ final class QueryUtils
 	 * @see https://github.com/doctrine/dbal/blob/4.2.x/src/Connection.php#L1379
 	 * @param array<int, mixed>|array<string, mixed> $params
 	 */
-	public static function expandSql(string $sql, array $params): string
+	public static function expandSql(string $sql, array $params, ?Parser $parser = null): string
 	{
-		// Escape % before vsprintf (example: LIKE '%ant%')
-		$query = str_replace(['%', '?'], ['%%', '%s'], $sql);
+		// Parameters can be bound in any order and some of them may be missing
+		$visitor = new class ($params) implements Visitor {
 
-		// Expand SQL ? parameters
-		$query = vsprintf($query, $params); // @phpstan-ignore-line
+			public string $sql = '';
 
-		return $query;
+			private int $position = 0;
+
+			/**
+			 * @param array<int|string, mixed> $params
+			 */
+			public function __construct(private array $params)
+			{
+			}
+
+			public function acceptPositionalParameter(string $sql): void
+			{
+				$this->sql .= array_key_exists($this->position, $this->params)
+					? sprintf('%s', $this->params[$this->position]) // @phpstan-ignore-line
+					: $sql;
+				$this->position++;
+			}
+
+			public function acceptNamedParameter(string $sql): void
+			{
+				$this->sql .= $sql;
+			}
+
+			public function acceptOther(string $sql): void
+			{
+				$this->sql .= $sql;
+			}
+
+		};
+
+		// Expand only real ? parameters, not ? in literals and comments
+		$parser ??= new Parser(false);
+
+		try {
+			$parser->parse($sql, $visitor);
+		} catch (ParserException) {
+			// SQL can not be parsed (e.g. too long literal)
+			return $sql;
+		}
+
+		return $visitor->sql;
+	}
+
+	/**
+	 * @template T
+	 * @param array<int|string, T> $values
+	 * @return array<string, T>
+	 */
+	private static function normalizeNames(array $values): array
+	{
+		$normalized = [];
+
+		foreach ($values as $name => $value) {
+			$normalized[ltrim((string) $name, ':')] = $value;
+		}
+
+		return $normalized;
 	}
 
 }

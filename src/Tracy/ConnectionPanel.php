@@ -63,30 +63,30 @@ class ConnectionPanel implements IBarPanel
 			if (($e->getPrevious() !== null) && ($item = Helpers::findTrace($e->getTrace(), Exception::class . '::driverExceptionDuringQuery')) !== null) {
 				return [
 					'tab' => 'SQL',
-					'panel' => $item['args'][2], // @phpstan-ignore-line
+					'panel' => Helpers::escapeHtml($item['args'][2] ?? ''),
 				];
 			}
 		} elseif ($e instanceof QueryException) {
 			if ((($prev = $e->getPrevious()) !== null) && preg_match('~^(SELECT|INSERT|UPDATE|DELETE)\s+.*~i', $prev->getMessage()) !== false) {
 				return [
 					'tab' => 'DQL',
-					'panel' => $prev->getMessage(),
+					'panel' => Helpers::escapeHtml($prev->getMessage()),
 				];
 			}
 		} elseif ($e instanceof PDOException) {
 			$sql = null;
 
 			if (($item = Helpers::findTrace($e->getTrace(), Connection::class . '::executeQuery')) !== null) {
-				$sql = $item['args'][0]; // @phpstan-ignore-line
+				$sql = $item['args'][0] ?? null;
 			} elseif (($item = Helpers::findTrace($e->getTrace(), PDO::class . '::query')) !== null) {
-				$sql = $item['args'][0]; // @phpstan-ignore-line
+				$sql = $item['args'][0] ?? null;
 			} elseif (($item = Helpers::findTrace($e->getTrace(), PDO::class . '::prepare')) !== null) {
-				$sql = $item['args'][0]; // @phpstan-ignore-line
+				$sql = $item['args'][0] ?? null;
 			}
 
 			return $sql !== null ? [
 				'tab' => 'SQL',
-				'panel' => $sql,
+				'panel' => Helpers::escapeHtml($sql),
 			] : null;
 		}
 
@@ -116,7 +116,7 @@ class ConnectionPanel implements IBarPanel
 		return Helpers::capture(function (): void {
 			$connection = $this->connection;
 			$connectionName = $this->connectionName;
-			$connectionParams = $connection->getParams();
+			$connectionParams = self::maskPasswords($connection->getParams());
 			$connectionParams['password'] = '****';
 
 			$queries = $this->getQueries();
@@ -133,17 +133,41 @@ class ConnectionPanel implements IBarPanel
 	}
 
 	/**
+	 * @param mixed[] $params
+	 * @return mixed[]
+	 */
+	private static function maskPasswords(array $params): array
+	{
+		foreach ($params as $key => $value) {
+			if (is_array($value)) {
+				$params[$key] = self::maskPasswords($value);
+			} elseif ($key === 'password' && $value !== null) {
+				$params[$key] = '****';
+			}
+		}
+
+		return $params;
+	}
+
+	/**
 	 * @return array<int, array{sql2: string, sql: string, params: mixed[], types: mixed[], duration: float, source: array<mixed> }>
 	 */
 	private function getQueries(): array
 	{
 		$queries = $this->stack->getDataBy($this->connectionName);
 
+		if ($queries === []) {
+			return [];
+		}
+
+		// Platform is already resolved by ConnectionFactory, so this does not open a connection
+		$parser = $this->connection->getDatabasePlatform()->createSQLParser();
+
 		$output = [];
 		foreach ($queries as $idx => $query) {
-			[$sql, $params, $types] = QueryUtils::expand($query['sql'], $query['params'], $query['types']); // @phpstan-ignore-line
+			[$sql, $params, $types] = QueryUtils::expand($query['sql'], $query['params'], $query['types'], $parser); // @phpstan-ignore-line
 
-			$query['sql2'] = QueryUtils::expandSql($sql, $params);
+			$query['sql2'] = QueryUtils::expandSql($sql, $params, $parser);
 			$query['params'] = $params;
 			$query['types'] = $types;
 

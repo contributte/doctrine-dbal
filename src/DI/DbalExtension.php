@@ -5,6 +5,7 @@ namespace Nettrine\DBAL\DI;
 use Doctrine\DBAL\Tools\DsnParser;
 use Nette\DI\CompilerExtension;
 use Nette\DI\Definitions\Statement;
+use Nette\DI\DynamicParameter;
 use Nette\PhpGenerator\ClassType;
 use Nette\Schema\Expect;
 use Nette\Schema\Schema;
@@ -34,7 +35,7 @@ use Tracy\Debugger;
  *      instancename: string,
  *      keepReplica: bool,
  *      memory: bool,
- *      middlewares: array<string, string|array<string>|Statement>,
+ *      middlewares: array<string, string|array{string, string}|Statement>,
  *      password: string,
  *      path: string,
  *      persistent: bool,
@@ -60,6 +61,7 @@ use Tracy\Debugger;
  *      sslmode: string,
  *      sslrootcert: string,
  *      unix_socket: string,
+ *      url: string|Statement|DynamicParameter|null,
  *      user: string,
  *      wrapperClass: string,
  *  }
@@ -103,8 +105,8 @@ class DbalExtension extends CompilerExtension
 
 		$dsnTransformer = static function (mixed $connection) {
 			if (is_array($connection)) {
-				if (isset($connection['url'])) {
-					assert(is_string($connection['url']));
+				// Dynamic url is parsed in ConnectionFactory
+				if (isset($connection['url']) && is_string($connection['url'])) {
 					$params = (new DsnParser(self::DSN_MAPPING))->parse($connection['url']);
 					$connection = array_merge($connection, $params);
 				}
@@ -188,6 +190,9 @@ class DbalExtension extends CompilerExtension
 								|| $connection->host !== null
 								|| $connection->port !== null
 								|| $connection->path !== null
+								|| $connection->memory !== null
+								|| $connection->unix_socket !== null
+								|| $connection->primary !== []
 								|| $connection->user !== null
 								|| $connection->password !== null;
 						},
