@@ -300,3 +300,35 @@ Toolkit::test(function (): void {
 	Assert::same("SELECT 'it\\'s :id' WHERE id = ?", $resultSql);
 	Assert::same([1], $resultParams);
 });
+
+// Test expand with named parameters bound with the leading colon
+Toolkit::test(function (): void {
+	Assert::same(
+		['SELECT * FROM users WHERE id = ? AND name = ?', [1, 'John'], [ParameterType::INTEGER, ParameterType::STRING]],
+		QueryUtils::expand(
+			'SELECT * FROM users WHERE id = :id AND name = :name',
+			[':name' => 'John', ':id' => 1],
+			[':name' => ParameterType::STRING, ':id' => ParameterType::INTEGER]
+		)
+	);
+});
+
+// Test expand with array parameter and missing positional parameter
+Toolkit::test(function (): void {
+	$sql = 'SELECT * FROM users WHERE id IN (?) AND name = ?';
+
+	Assert::same([$sql, [[1, 2]], [ArrayParameterType::INTEGER]], QueryUtils::expand($sql, [[1, 2]], [ArrayParameterType::INTEGER]));
+});
+
+// Test expand and expandSql with literal too long for the parser
+Toolkit::test(function (): void {
+	ini_set('pcre.backtrack_limit', '100');
+	$parser = new Parser(true);
+	$literal = str_repeat("it\\'s ", 100000);
+
+	$sql = sprintf("INSERT INTO articles (id, content) VALUES (?, '%s')", $literal);
+	Assert::same($sql, QueryUtils::expandSql($sql, [1], $parser));
+
+	$sql = sprintf("INSERT INTO articles (id, content) VALUES (:id, '%s')", $literal);
+	Assert::same([$sql, ['id' => 1], ['id' => ParameterType::INTEGER]], QueryUtils::expand($sql, ['id' => 1], ['id' => ParameterType::INTEGER], $parser));
+});

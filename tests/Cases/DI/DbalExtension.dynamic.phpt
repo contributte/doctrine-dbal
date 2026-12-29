@@ -7,6 +7,7 @@ use Contributte\Tester\Utils\ContainerBuilder;
 use Contributte\Tester\Utils\Neonkit;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
+use Doctrine\DBAL\Driver\PDO\MySQL\Driver;
 use Nette\DI\Compiler;
 use Nettrine\DBAL\ConnectionFactory;
 use Nettrine\DBAL\DI\DbalExtension;
@@ -142,6 +143,35 @@ Toolkit::test(function (): void {
 		LogicalException::class,
 		'Port of connection must be a number, "abc" given.'
 	);
+});
+
+// Dynamic persistent, driver class and keep replica
+Toolkit::test(function (): void {
+	$container = ContainerBuilder::of()
+		->withCompiler(static function (Compiler $compiler): void {
+			$compiler->addExtension('nettrine.dbal', new DbalExtension());
+			$compiler->addConfig(Neonkit::load(<<<'NEON'
+				nettrine.dbal:
+					connections:
+						default:
+							driver: pdo_mysql
+							driverClass: %env.DRIVER_CLASS%
+							host: db
+							persistent: %env.PERSISTENT%
+							keepReplica: %env.KEEP_REPLICA%
+							serverVersion: 8.0.0
+			NEON
+			));
+		})->buildWith(['env' => ['DRIVER_CLASS' => Driver::class, 'PERSISTENT' => true, 'KEEP_REPLICA' => true]]);
+	$container->initialize();
+
+	/** @var Connection $connection */
+	$connection = $container->getByType(Connection::class);
+	$params = $connection->getParams();
+
+	Assert::type(Driver::class, $connection->getDriver());
+	Assert::true($params['persistent'] ?? null);
+	Assert::true($params['keepReplica'] ?? null);
 });
 
 // Dynamic replica url

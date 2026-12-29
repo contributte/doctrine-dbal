@@ -8,6 +8,7 @@ use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ExpandArrayParameters;
 use Doctrine\DBAL\SQL\Parser;
+use Doctrine\DBAL\SQL\Parser\Exception as ParserException;
 use Doctrine\DBAL\SQL\Parser\Visitor;
 
 /** @phpstan-import-type WrapperParameterTypeArray from Connection */
@@ -106,8 +107,8 @@ final class QueryUtils
 
 		try {
 			$parser->parse($sql, $visitor);
-		} catch (MissingNamedParameter | MissingPositionalParameter) {
-			// Value of some parameter was not bound
+		} catch (MissingNamedParameter | MissingPositionalParameter | ParserException) {
+			// Value of some parameter was not bound or SQL can not be parsed (e.g. too long literal)
 			return [$sql, $params, $types]; // @phpstan-ignore-line
 		}
 
@@ -161,7 +162,13 @@ final class QueryUtils
 
 		// Expand only real ? parameters, not ? in literals and comments
 		$parser ??= new Parser(false);
-		$parser->parse($sql, $visitor);
+
+		try {
+			$parser->parse($sql, $visitor);
+		} catch (ParserException) {
+			// SQL can not be parsed (e.g. too long literal)
+			return $sql;
+		}
 
 		return $visitor->sql;
 	}
